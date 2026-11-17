@@ -90,6 +90,11 @@ def verify_repository() -> dict:
             require(bool(sig["all_gates_passed"]) == all_pass, f"TIC {tic_id}: all_gates_passed mismatch")
 
             status = cert["status"]
+            if status in ("unreported_candidate", "candidate_pass_all_10"):
+                require(
+                    str(tic_id) not in known_db,
+                    f"TIC {tic_id} has status {status} but is already in catalog/known_tics.json.gz",
+                )
             if status in ("unreported_candidate", "candidate_pass_all_10", "reference_benchmark_ddt100"):
                 require(all_pass, f"TIC {tic_id} has status {status} but did not pass all 10 gates")
 
