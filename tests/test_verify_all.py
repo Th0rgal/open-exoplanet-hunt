@@ -68,6 +68,7 @@ class TestCatalogDedupVerification(unittest.TestCase):
         (directory / "certificate.json").write_text(json.dumps(certificate), encoding="utf-8")
         (directory / "REPORT.md").write_text("Synthetic verifier fixture\n", encoding="utf-8")
         (directory / "diagnostics.png").touch()
+        return directory / "certificate.json"
 
     def _verify(self):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -108,6 +109,57 @@ class TestCatalogDedupVerification(unittest.TestCase):
         self._write_candidate("watchlist_8_plus_gates")
         result = self._verify()
         self.assertEqual(result["verified_dossiers"][0]["status"], "watchlist_8_plus_gates")
+
+    def test_rejects_non_boolean_gate_results(self):
+        path = self._write_candidate("unreported_candidate", tic_id=self.tic_id + 1)
+        certificate = json.loads(path.read_text(encoding="utf-8"))
+        gates = certificate["primary_signal"]["gates"]
+        verify_all.LEADERBOARD_JSON.write_text("previous leaderboard\n", encoding="utf-8")
+        for name in verify_all.REQUIRED_GATES:
+            for value in ("false", "true", 0, 1, None, [], {}):
+                with self.subTest(gate=name, value=value):
+                    gates[name]["pass"] = value
+                    path.write_text(json.dumps(certificate), encoding="utf-8")
+                    with self.assertRaisesRegex(AssertionError, f"{name}.*boolean"):
+                        self._verify()
+                    self.assertEqual(
+                        verify_all.LEADERBOARD_JSON.read_text(encoding="utf-8"),
+                        "previous leaderboard\n",
+                    )
+            gates[name]["pass"] = True
+
+    def test_rejects_non_boolean_all_gates_passed(self):
+        path = self._write_candidate("watchlist_8_plus_gates")
+        certificate = json.loads(path.read_text(encoding="utf-8"))
+        signal = certificate["primary_signal"]
+        for gate_pass in (True, False):
+            signal["gates"]["gate10_rotational_modulation_guard"]["pass"] = gate_pass
+            for value in ("false", "true", 0, 1, None, [], {}):
+                with self.subTest(gate_pass=gate_pass, value=value):
+                    signal["all_gates_passed"] = value
+                    path.write_text(json.dumps(certificate), encoding="utf-8")
+                    with self.assertRaisesRegex(AssertionError, "all_gates_passed.*boolean"):
+                        self._verify()
+                    self.assertFalse(verify_all.LEADERBOARD_JSON.exists())
+
+    def test_false_gate_remains_a_watchlist_failure(self):
+        path = self._write_candidate("watchlist_8_plus_gates")
+        certificate = json.loads(path.read_text(encoding="utf-8"))
+        signal = certificate["primary_signal"]
+        signal["gates"]["gate10_rotational_modulation_guard"]["pass"] = False
+        signal["all_gates_passed"] = False
+        path.write_text(json.dumps(certificate), encoding="utf-8")
+        dossier = self._verify()["verified_dossiers"][0]
+        self.assertIs(dossier["all_gates_passed"], False)
+        self.assertEqual(dossier["gates_passed"], 9)
+
+    def test_boolean_summary_must_match_gate_results(self):
+        path = self._write_candidate("watchlist_8_plus_gates")
+        certificate = json.loads(path.read_text(encoding="utf-8"))
+        certificate["primary_signal"]["all_gates_passed"] = False
+        path.write_text(json.dumps(certificate), encoding="utf-8")
+        with self.assertRaisesRegex(AssertionError, "all_gates_passed mismatch"):
+            self._verify()
 
 
 if __name__ == "__main__":

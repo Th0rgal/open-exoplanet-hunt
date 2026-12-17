@@ -85,9 +85,17 @@ def verify_repository() -> dict:
             gates = sig["gates"]
             for gname in REQUIRED_GATES:
                 require(gname in gates, f"TIC {tic_id}: missing gate {gname}")
+                require(
+                    type(gates[gname].get("pass")) is bool,
+                    f"TIC {tic_id}: {gname}.pass must be a boolean",
+                )
 
-            all_pass = all(bool(gates[g]["pass"]) for g in REQUIRED_GATES)
-            require(bool(sig["all_gates_passed"]) == all_pass, f"TIC {tic_id}: all_gates_passed mismatch")
+            require(
+                type(sig.get("all_gates_passed")) is bool,
+                f"TIC {tic_id}: all_gates_passed must be a boolean",
+            )
+            all_pass = all(gates[g]["pass"] for g in REQUIRED_GATES)
+            require(sig["all_gates_passed"] == all_pass, f"TIC {tic_id}: all_gates_passed mismatch")
 
             status = cert["status"]
             if status in ("unreported_candidate", "candidate_pass_all_10"):
