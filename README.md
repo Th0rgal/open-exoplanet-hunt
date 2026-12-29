@@ -87,6 +87,15 @@ make verify
 make test
 ```
 
+For steps 1 and 2 on Windows, run these commands from the cloned repository in PowerShell:
+
+```powershell
+uv venv .venv
+uv pip install --python .venv\Scripts\python.exe astropy numpy scipy matplotlib requests pytest
+.\.venv\Scripts\python.exe -B scripts/verify_all.py
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+```
+
 ### 3. Scan Unreported Multi-Sector Nearby K/M Dwarfs
 ```bash
 # Automatically queries MAST TIC, filters out all 15,025 known TOI/CTOI/planet stars
