@@ -79,7 +79,10 @@ def verify_repository() -> dict:
             cert = json.loads(cert_path.read_text(encoding="utf-8"))
             tic_id = int(cert["tic_id"])
             require(cdir.name == f"TIC-{tic_id}", f"Directory name {cdir.name} != TIC-{tic_id}")
-            require(len(cert["sectors_used"]) >= 2, f"TIC {tic_id}: < 2 sectors used")
+            sectors = [s["sector"] for s in cert["sectors_used"]]
+            require(all(type(s) is int and s > 0 for s in sectors),
+                    f"TIC {tic_id}: sector IDs must be positive integers")
+            require(len(set(sectors)) >= 2, f"TIC {tic_id}: < 2 distinct sectors used")
 
             sig = cert["primary_signal"]
             gates = sig["gates"]
@@ -111,7 +114,7 @@ def verify_repository() -> dict:
                 "combined_bls_snr": eph["combined_bls_snr"],
                 "loeo_min_z_sigma": gates["gate4_leave_one_epoch_out"]["min_holdout_z_sigma"],
                 "loeo_mean_z_sigma": gates["gate4_leave_one_epoch_out"]["mean_holdout_z_sigma"],
-                "sectors": [s["sector"] for s in cert["sectors_used"]],
+                "sectors": sectors,
                 "certificate_sha256": sha256(cert_path.read_bytes()).hexdigest(),
             })
 

@@ -44,7 +44,7 @@ class TestCatalogDedupVerification(unittest.TestCase):
         verify_all.CATALOG_SUMMARY.write_text(json.dumps(summary), encoding="utf-8")
         verify_all.EXTERNAL_DISC.write_text('{"projects": []}', encoding="utf-8")
 
-    def _write_candidate(self, status, tic_id=None):
+    def _write_candidate(self, status, tic_id=None, sectors=(1, 2)):
         tic_id = self.tic_id if tic_id is None else tic_id
         directory = verify_all.CANDIDATES_DIR / f"TIC-{tic_id}"
         directory.mkdir(parents=True)
@@ -55,7 +55,7 @@ class TestCatalogDedupVerification(unittest.TestCase):
         certificate = {
             "tic_id": tic_id,
             "status": status,
-            "sectors_used": [{"sector": 1}, {"sector": 2}],
+            "sectors_used": [{"sector": sector} for sector in sectors],
             "primary_signal": {
                 "gates": gates,
                 "all_gates_passed": True,
@@ -98,6 +98,22 @@ class TestCatalogDedupVerification(unittest.TestCase):
         self._write_candidate("candidate_pass_all_10", tic_id=self.tic_id + 1)
         result = self._verify()
         self.assertEqual(result["verified_dossiers"][0]["status"], "candidate_pass_all_10")
+
+    def test_rejects_repeated_observations_of_one_sector(self):
+        self._write_candidate("reference_benchmark_ddt100", sectors=(42, 42))
+        with self.assertRaisesRegex(AssertionError, "distinct sectors"):
+            self._verify()
+        self.assertFalse(verify_all.LEADERBOARD_JSON.exists())
+
+    def test_rejects_string_alias_for_an_integer_sector(self):
+        self._write_candidate("reference_benchmark_ddt100", sectors=(42, "42"))
+        with self.assertRaisesRegex(AssertionError, "sector"):
+            self._verify()
+
+    def test_accepts_two_distinct_sectors_without_reordering(self):
+        self._write_candidate("reference_benchmark_ddt100", sectors=(43, 42))
+        result = self._verify()
+        self.assertEqual(result["verified_dossiers"][0]["sectors"], [43, 42])
 
     def test_allows_known_reference_benchmark(self):
         self._write_candidate("reference_benchmark_ddt100")
