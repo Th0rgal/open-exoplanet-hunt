@@ -115,24 +115,30 @@ def verify_repository() -> dict:
                 "certificate_sha256": sha256(cert_path.read_bytes()).hexdigest(),
             })
 
-    scanned_rows = []
     seen_scanned: set[int] = set()
     if SCANNED_LOG.exists():
-        for line_no, line in enumerate(SCANNED_LOG.read_text(encoding="utf-8").splitlines(), start=1):
-            if not line.strip():
-                continue
-            row = json.loads(line)
-            tid = int(row["tic_id"])
-            require(tid not in seen_scanned, f"Duplicate TIC {tid} in scanned_targets.jsonl at line {line_no}")
-            seen_scanned.add(tid)
-            scanned_rows.append(row)
+        with SCANNED_LOG.open(encoding="utf-8") as log:
+            for line_no, line in enumerate(log, start=1):
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                raw = row.get("tic_id") if isinstance(row, dict) else None
+                if isinstance(raw, str) and raw.isascii() and raw.isdecimal():
+                    raw = int(raw)
+                # int(True) and int(1.5) would both silently become TIC 1.
+                require(
+                    type(raw) is int and raw > 0,
+                    f"Invalid tic_id in scanned_targets.jsonl at line {line_no}: {raw!r}",
+                )
+                require(raw not in seen_scanned, f"Duplicate TIC {raw} in scanned_targets.jsonl at line {line_no}")
+                seen_scanned.add(raw)
 
     LEADERBOARD_JSON.parent.mkdir(parents=True, exist_ok=True)
     leaderboard = {
         "schema_version": 1,
         "catalog_counts": summary["counts"],
         "external_projects_indexed": len(ext.get("projects", [])),
-        "total_targets_scanned_in_repo": len(scanned_rows),
+        "total_targets_scanned_in_repo": len(seen_scanned),
         "verified_dossiers_count": len(verified_candidates),
         "verified_dossiers": sorted(
             verified_candidates,
@@ -142,7 +148,7 @@ def verify_repository() -> dict:
     LEADERBOARD_JSON.write_text(json.dumps(leaderboard, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(
         f"PASS: verified {summary['counts']['unique_known_tics_indexed']} indexed known TICs, "
-        f"{len(verified_candidates)} candidate dossiers, and {len(scanned_rows)} scanned targets."
+        f"{len(verified_candidates)} candidate dossiers, and {len(seen_scanned)} scanned targets."
     )
     return leaderboard
 

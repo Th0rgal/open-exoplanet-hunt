@@ -73,6 +73,30 @@ class TestCatalogDedupVerification(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return verify_all.verify_repository()
 
+    def test_scanned_log_counts_distinct_ids_across_blank_lines(self):
+        verify_all.SCANNED_LOG.write_text(
+            '{"tic_id": 1}\n\n{"tic_id": "2"}', encoding="utf-8"
+        )
+        self.assertEqual(self._verify()["total_targets_scanned_in_repo"], 2)
+
+    def test_scanned_log_reports_duplicate_on_physical_line(self):
+        verify_all.SCANNED_LOG.write_text(
+            '{"tic_id": 1}\n\n{"tic_id": "1"}\n', encoding="utf-8"
+        )
+        with self.assertRaisesRegex(AssertionError, "Duplicate TIC 1.*line 3"):
+            self._verify()
+        self.assertFalse(verify_all.LEADERBOARD_JSON.exists())
+
+    def test_scanned_log_rejects_lossy_ids_before_writing_leaderboard(self):
+        for value in (True, 1.5, 0, -2, None, "1_2", "abc"):
+            with self.subTest(value=value):
+                verify_all.SCANNED_LOG.write_text(
+                    "\n" + json.dumps({"tic_id": value}), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(AssertionError, "tic_id.*line 2"):
+                    self._verify()
+                self.assertFalse(verify_all.LEADERBOARD_JSON.exists())
+
     def test_rejects_known_unreported_candidate_despite_passing_gate_flags(self):
         self._write_candidate("unreported_candidate")
         with self.assertRaisesRegex(AssertionError, f"TIC {self.tic_id}.*known_tics"):
